@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>소실점 원근법 시뮬레이터</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f7f7;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 10px;
+        }
+        .container {
+            background-color: #ffffff;
+            border-radius: 16px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+            padding: 15px; /* 패딩 축소 */
+            max-width: 700px; /* 전체 크기 축소 */
+            width: 100%;
+        }
+        #perspectiveCanvas {
+            border: 2px solid #3b82f6;
+            background-color: #f0f4ff;
+            cursor: crosshair;
+            border-radius: 8px;
+            touch-action: none;
+        }
+        .info-box {
+            padding: 10px; /* 패딩 축소 */
+            margin-bottom: 15px;
+            background-color: #e0f2fe;
+            color: #0369a1;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            text-align: center;
+        }
+        .button {
+            padding: 8px 12px; /* 버튼 크기 축소 */
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.1s;
+            font-weight: 600;
+            white-space: nowrap;
+            margin: 4px;
+        }
+        .button-mode {
+            background-color: #4b5563; /* Gray for mode selection */
+        }
+        .button-mode.active {
+            background-color: #f59e0b; /* Orange for active mode */
+        }
+        .button-mode:hover:not(.active) {
+            background-color: #6b7280;
+        }
+        .button-undo {
+            background-color: #ef4444; /* Red for undo */
+        }
+        .button-undo:hover:not(:disabled) {
+            background-color: #dc2626;
+        }
+        .button-undo:disabled {
+            background-color: #fca5a5;
+            cursor: not-allowed;
+        }
+        .button-reset {
+            background-color: #10b981;
+        }
+        .button-reset:hover {
+            background-color: #059669;
+        }
+        .button-toggle {
+            background-color: #3b82f6;
+        }
+        .button-toggle:hover {
+            background-color: #2563eb;
+        }
+        .button-save {
+            background-color: #60a5fa; 
+        }
+        .button-save:hover {
+            background-color: #3b82f6; 
+        }
+        .button:active:not(:disabled) {
+            transform: scale(0.98);
+        }
+        .tool-control input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 6px; /* 크기 축소 */
+            background: #d1d5db;
+            border-radius: 3px;
+            cursor: pointer;
+            width: 80px; /* 크기 축소 */
+        }
+        .tool-control input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px; /* 크기 축소 */
+            height: 14px; /* 크기 축소 */
+            background: #f59e0b;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1 class="text-xl font-bold text-gray-800 mb-3 text-center">소실점 원근법 시뮬레이터</h1>
+    <div id="instruction" class="info-box">
+        <!-- JS가 내용을 업데이트할 것입니다 -->
+    </div>
+
+    <!-- 모드 선택 버튼 그룹 -->
+    <div class="flex flex-wrap justify-center items-center mb-3">
+        <button id="setVpMode" class="button button-mode">
+            소실점 찍기
+        </button>
+        <button id="setBoxMode" class="button button-mode">
+            상자/가이드 그리기
+        </button>
+        <button id="setFreeDrawMode" class="button button-mode">
+            자유 그림 모드
+        </button>
+    </div>
+
+    <div id="drawingControls" class="flex justify-center items-center space-x-4 mb-3" style="display: none;">
+        <div class="tool-control flex items-center space-x-2 bg-gray-100 p-2 rounded-lg">
+            <label for="colorPicker" class="font-medium text-xs text-gray-700">색상:</label>
+            <input type="color" id="colorPicker" value="#000000" class="h-6 w-6 rounded-md border-none cursor-pointer">
+        </div>
+        <div class="tool-control flex items-center space-x-2 bg-gray-100 p-2 rounded-lg">
+            <label for="sizeSlider" class="font-medium text-xs text-gray-700">크기:</label>
+            <input type="range" id="sizeSlider" min="1" max="15" value="3">
+            <span id="brushSizeValue" class="text-xs font-mono w-4">3</span>
+        </div>
+    </div>
+
+    <canvas id="perspectiveCanvas"></canvas>
+
+    <!-- 액션 버튼 그룹 -->
+    <div class="flex flex-wrap justify-center mt-3 space-x-3">
+        <button id="undoButton" class="button button-undo" disabled>
+            되돌리기 (Undo)
+        </button>
+        <button id="toggleGuidesButton" class="button button-toggle">
+            가이드 선 숨기기
+        </button>
+        <button id="saveButton" class="button button-save">
+            저장하기 (Save)
+        </button>
+        <button id="resetButton" class="button button-reset">
+            모두 지우기 (Reset)
+        </button>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('perspectiveCanvas');
+    const ctx = canvas.getContext('2d');
+    const instructionDiv = document.getElementById('instruction');
+    const resetButton = document.getElementById('resetButton');
+    const toggleGuidesButton = document.getElementById('toggleGuidesButton'); 
+    const saveButton = document.getElementById('saveButton');
+    const undoButton = document.getElementById('undoButton'); // 되돌리기 버튼
+    
+    // 모드 버튼
+    const setVpModeButton = document.getElementById('setVpMode');
+    const setBoxModeButton = document.getElementById('setBoxMode');
+    const setFreeDrawModeButton = document.getElementById('setFreeDrawMode');
+
+    const colorPicker = document.getElementById('colorPicker');
+    const sizeSlider = document.getElementById('sizeSlider');
+    const brushSizeValue = document.getElementById('brushSizeValue');
+    const drawingControls = document.getElementById('drawingControls');
+
+    let vp = null; // Vanishing Point {x, y}
+    let boxes = []; // Array of drawn boxes
+    let strokes = []; // Array to store freehand strokes
+    let currentStroke = null;
+
+    let showGuides = true;
+    let gameState = 'SETUP_VP'; // 'SETUP_VP', 'DRAWING_BOX', 'FREE_DRAWING'
+
+    // History for Undo
+    let history = [];
+    const MAX_HISTORY = 30; // 최대 30단계까지 기록
+
+    let brushColor = '#000000';
+    let brushSize = 3;
+
+    let isDrawing = false;
+    let currentRect = null;
+
+    let width, height;
+
+    // --- History Management ---
+    function saveState() {
+        // 깊은 복사를 통해 현재 상태 저장
+        const state = {
+            vp: vp ? { x: vp.x, y: vp.y } : null,
+            boxes: JSON.parse(JSON.stringify(boxes)),
+            strokes: JSON.parse(JSON.stringify(strokes))
+        };
+        history.push(state);
+        if (history.length > MAX_HISTORY) {
+            history.shift(); // 오래된 상태 제거
+        }
+        undoButton.disabled = history.length <= 1;
+    }
+
+    function undo() {
+        if (history.length > 1) {
+            // 현재 상태 (undo 이전 상태)를 버림
+            history.pop(); 
+            // 이전 상태를 가져옴
+            const prevState = history[history.length - 1];
+            
+            // 상태 복원 (깊은 복사된 데이터 사용)
+            vp = prevState.vp;
+            boxes = prevState.boxes;
+            strokes = prevState.strokes;
+            
+            // UI 업데이트
+            draw();
+            undoButton.disabled = history.length <= 1;
+        }
+    }
+    
+    // --- 초기화 및 리사이징 ---
+    function setCanvasSize() {
+        const container = canvas.parentElement;
+        width = container.clientWidth;
+        // 높이 비율을 0.7에서 0.65로 약간 줄임
+        height = Math.min(600, width * 0.65);
+        canvas.width = width;
+        canvas.height = height;
+        draw();
+    }
+
+    window.addEventListener('resize', setCanvasSize);
+    window.onload = function() {
+        setCanvasSize();
+        setupEventListeners();
+        resetGame();
+    };
+
+    function setupEventListeners() {
+        canvas.addEventListener('mousedown', handlePointerDown);
+        canvas.addEventListener('mousemove', handlePointerMove);
+        canvas.addEventListener('mouseup', handlePointerUp);
+        canvas.addEventListener('touchstart', handlePointerDown);
+        canvas.addEventListener('touchmove', handlePointerMove);
+        canvas.addEventListener('touchend', handlePointerUp);
+        
+        resetButton.addEventListener('click', resetGame);
+        toggleGuidesButton.addEventListener('click', () => {
+            showGuides = !showGuides;
+            toggleGuidesButton.textContent = showGuides ? '가이드 선 숨기기' : '가이드 선 보이기';
+            draw();
+        });
+        saveButton.addEventListener('click', saveCanvas);
+        undoButton.addEventListener('click', undo);
+
+        // 모드 버튼 이벤트 리스너
+        setVpModeButton.addEventListener('click', () => setMode('SETUP_VP'));
+        setBoxModeButton.addEventListener('click', () => setMode('DRAWING_BOX'));
+        setFreeDrawModeButton.addEventListener('click', () => setMode('FREE_DRAWING'));
+
+        // 단축키 (Ctrl+Z 또는 Cmd+Z)
+        document.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
+                e.preventDefault();
+                undo();
+            }
+        });
+
+        colorPicker.addEventListener('input', (e) => {
+            brushColor = e.target.value;
+        });
+        sizeSlider.addEventListener('input', (e) => {
+            brushSize = parseInt(e.target.value);
+            brushSizeValue.textContent = brushSize;
+        });
+    }
+
+    // --- 모드 설정 및 UI 업데이트 ---
+    function setMode(newMode) {
+        gameState = newMode;
+        updateInstructions();
+        
+        // 버튼 활성화 상태 업데이트
+        [setVpModeButton, setBoxModeButton, setFreeDrawModeButton].forEach(btn => {
+            btn.classList.remove('active');
+        });
+        
+        if (newMode === 'SETUP_VP') {
+            setVpModeButton.classList.add('active');
+        } else if (newMode === 'DRAWING_BOX') {
+            setBoxModeButton.classList.add('active');
+        } else if (newMode === 'FREE_DRAWING') {
+            setFreeDrawModeButton.classList.add('active');
+        }
+    }
+
+    function updateInstructions() {
+        drawingControls.style.display = 'none';
+
+        if (gameState === 'SETUP_VP') {
+            instructionDiv.innerHTML = vp
+                ? '<p><strong>[소실점 찍기] 모드:</strong> 캔버스를 다시 클릭하면 기존 소실점이 재설정됩니다. <span class="text-red-500 font-semibold">소실점은 화면에 즉시 보입니다.</span></p>'
+                : '<p><strong>[소실점 찍기] 모드:</strong> 캔버스 아무 곳이나 클릭하여 소실점(Vanishing Point)을 설정하세요.</p>';
+        } else if (gameState === 'DRAWING_BOX') {
+            instructionDiv.innerHTML = vp
+                ? '<p><strong>[상자/가이드 그리기] 모드:</strong> 클릭하고 드래그하여 상자의 정면을 그리세요. 모서리에서 소실점을 향하는 점선(직교선)이 자동으로 연결됩니다.</p>'
+                : '<p class="text-red-500 font-semibold">상자를 그리려면 먼저 [소실점 찍기] 모드에서 소실점을 설정해야 합니다.</p>';
+        } else if (gameState === 'FREE_DRAWING') {
+            instructionDiv.innerHTML = '<p><strong>[자유 그림 모드]:</strong> 상단의 붓 도구를 사용하여 원근선에 맞춰 자유롭게 그림을 그려보세요. [가이드 선] 버튼으로 보조선을 숨길 수 있습니다.</p>';
+            drawingControls.style.display = 'flex';
+        }
+    }
+
+    function resetGame() {
+        vp = null;
+        boxes = [];
+        strokes = [];
+        isDrawing = false;
+        currentRect = null;
+        currentStroke = null;
+        history = []; // 기록 초기화
+        setMode('SETUP_VP'); // 초기 모드 설정
+        saveState(); // 초기 빈 상태 저장
+        showGuides = true;
+        toggleGuidesButton.textContent = '가이드 선 숨기기';
+        draw();
+    }
+
+    // --- Pointer Handlers (입력 처리) ---
+
+    function handlePointerDown(e) {
+        e.preventDefault();
+        const pos = getMousePos(e);
+
+        if (gameState === 'SETUP_VP') {
+            // 소실점 설정 (재설정 허용)
+            vp = pos;
+            draw();
+            // 소실점 설정 후 상태 저장
+            saveState(); 
+        } else if (gameState === 'DRAWING_BOX' && vp) {
+            // 상자 그리기 시작
+            isDrawing = true;
+            currentRect = { startX: pos.x, startY: pos.y, endX: pos.x, endY: pos.y };
+        } else if (gameState === 'FREE_DRAWING') {
+            // 자유 그리기 시작
+            isDrawing = true;
+            currentStroke = {
+                points: [{ x: pos.x, y: pos.y }],
+                color: brushColor,
+                size: brushSize
+            };
+            strokes.push(currentStroke);
+            draw(); 
+        }
+    }
+
+    function handlePointerMove(e) {
+        e.preventDefault();
+        if (!isDrawing) return;
+
+        const pos = getMousePos(e);
+
+        if (gameState === 'DRAWING_BOX') {
+            currentRect.endX = pos.x;
+            currentRect.endY = pos.y;
+            draw();
+        } else if (gameState === 'FREE_DRAWING') {
+            currentStroke.points.push({ x: pos.x, y: pos.y });
+            draw();
+        }
+    }
+
+    function handlePointerUp(e) {
+        e.preventDefault();
+        if (!isDrawing) return;
+
+        isDrawing = false;
+
+        if (gameState === 'DRAWING_BOX' && currentRect) {
+            const rect = {
+                x: Math.min(currentRect.startX, currentRect.endX),
+                y: Math.min(currentRect.startY, currentRect.endY),
+                w: Math.abs(currentRect.startX - currentRect.endX),
+                h: Math.abs(currentRect.startY - currentRect.endY)
+            };
+
+            if (rect.w > 10 && rect.h > 10) {
+                const box = createPerspectiveBox(rect);
+                boxes.push(box);
+                saveState(); // 상자가 완성되면 상태 저장
+            }
+            currentRect = null;
+            draw();
+        } else if (gameState === 'FREE_DRAWING') {
+            currentStroke = null;
+            saveState(); // 스트로크가 완료되면 상태 저장
+        }
+    }
+
+    function getMousePos(e) {
+        const rect = canvas.getBoundingClientRect();
+        let x, y;
+        if (e.touches) {
+            x = e.touches[0].clientX - rect.left;
+            y = e.touches[0].clientY - rect.top;
+        } else {
+            x = e.clientX - rect.left;
+            y = e.clientY - rect.top;
+        }
+        return { x: x, y: y };
+    }
+
+    // --- 드로잉 유틸리티 (기존 로직 유지) ---
+    function drawLine(x1, y1, x2, y2, color = '#3b82f6', width = 1.5, dashed = false) {
+        ctx.beginPath();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        if (dashed) {
+            ctx.setLineDash([5, 5]);
+        } else {
+            ctx.setLineDash([]);
+        }
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+    }
+
+    function createPerspectiveBox(rect) {
+        const front = [
+            { x: rect.x, y: rect.y },
+            { x: rect.x + rect.w, y: rect.y },
+            { x: rect.x + rect.w, y: rect.y + rect.h },
+            { x: rect.x, y: rect.y + rect.h }
+        ];
+
+        function projectPoint(p, z) {
+            const dx = p.x - vp.x;
+            const dy = p.y - vp.y;
+            const projectedX = vp.x + dx * (1 - z / 200); 
+            const projectedY = vp.y + dy * (1 - z / 200);
+            return { x: projectedX, y: projectedY };
+        }
+        
+        const depth = Math.min(rect.w, rect.h) * 0.4; 
+        const back = front.map(p => projectPoint(p, depth));
+
+        const lines = [
+            // 정면 (노란색 실선) - isGuide: true
+            { from: front[0], to: front[1], color: '#f59e0b', width: 2.5, isGuide: true },
+            { from: front[1], to: front[2], color: '#f59e0b', width: 2.5, isGuide: true },
+            { from: front[2], to: front[3], color: '#f59e0b', width: 2.5, isGuide: true },
+            { from: front[3], to: front[0], color: '#f59e0b', width: 2.5, isGuide: true },
+
+            // 직교선 (초록색 점선) - isGuide: true
+            { from: front[0], to: vp, color: '#10b981', width: 1, dashed: true, isGuide: true },
+            { from: front[1], to: vp, color: '#10b981', width: 1, dashed: true, isGuide: true },
+            { from: front[2], to: vp, color: '#10b981', width: 1, dashed: true, isGuide: true },
+            { from: front[3], to: vp, color: '#10b981', width: 1, dashed: true, isGuide: true },
+
+            // 깊이선/뒷면 (파란색 실선) - isGuide: true
+            { from: front[0], to: back[0], color: '#0369a1', width: 2, isGuide: true },
+            { from: front[1], to: back[1], color: '#0369a1', width: 2, isGuide: true },
+            { from: front[2], to: back[2], color: '#0369a1', width: 2, isGuide: true },
+            { from: front[3], to: back[3], color: '#0369a1', width: 2, isGuide: true },
+            { from: back[0], to: back[1], color: '#0369a1', width: 2, isGuide: true },
+            { from: back[1], to: back[2], color: '#0369a1', width: 2, isGuide: true },
+            { from: back[2], to: back[3], color: '#0369a1', width: 2, isGuide: true },
+            { from: back[3], to: back[0], color: '#0369a1', width: 2, isGuide: true },
+        ];
+
+        return { front, back, lines };
+    }
+    
+    function drawStrokes() {
+        strokes.forEach(stroke => {
+            ctx.strokeStyle = stroke.color;
+            ctx.lineWidth = stroke.size;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            
+            if (stroke.points.length > 0) {
+                ctx.moveTo(stroke.points[0].x, stroke.points[0].y);
+                for (let i = 1; i < stroke.points.length; i++) {
+                    ctx.lineTo(stroke.points[i].x, stroke.points[i].y);
+                }
+            }
+            ctx.stroke();
+        });
+    }
+
+    function saveCanvas() {
+        const originalShowGuides = showGuides;
+        showGuides = false;
+        draw(); 
+        
+        const dataURL = canvas.toDataURL('image/png'); 
+        const a = document.createElement('a');
+        a.href = dataURL;
+        a.download = '원근법_그림.png'; 
+        
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a); 
+
+        showGuides = originalShowGuides;
+        toggleGuidesButton.textContent = showGuides ? '가이드 선 숨기기' : '가이드 선 보이기';
+        draw(); 
+    }
+
+    // --- 메인 드로잉 루프 ---
+    function draw() {
+        ctx.clearRect(0, 0, width, height);
+
+        drawStrokes();
+
+        if (vp) {
+            // 2. 수평선(Horizon Line) 및 소실점 그리기 - showGuides에 따라 표시
+            if (showGuides) {
+                // 수평선
+                drawLine(0, vp.y, width, vp.y, 'rgba(0, 0, 0, 0.2)', 1);
+                ctx.font = "14px Inter";
+                ctx.fillStyle = '#0369a1';
+                ctx.fillText("수평선 (Horizon Line)", 10, vp.y - 10);
+
+                // 소실점
+                ctx.beginPath();
+                ctx.arc(vp.x, vp.y, 7, 0, Math.PI * 2); 
+                ctx.fillStyle = '#ef4444';
+                ctx.fill();
+                ctx.font = "14px Inter";
+                ctx.fillStyle = '#ef4444';
+                ctx.fillText("소실점 (VP)", vp.x + 10, vp.y + 7);
+            }
+
+            // 3. 그려진 모든 상자 그리기
+            boxes.forEach(box => {
+                box.lines.forEach(line => {
+                    if (line.isGuide && !showGuides) {
+                        return;
+                    }
+                    drawLine(line.from.x, line.from.y, line.to.x, line.to.y, line.color, line.width, line.dashed);
+                });
+            });
+        }
+
+        // 5. 현재 드래그 중인 정면 그리기 (DRAWING_BOX 모드)
+        if (gameState === 'DRAWING_BOX' && currentRect && vp) {
+            const r = currentRect;
+            const x = Math.min(r.startX, r.endX);
+            const y = Math.min(r.startY, r.endY);
+            const w = Math.abs(r.startX - r.endX);
+            const h = Math.abs(r.startY - r.endY);
+
+            ctx.fillStyle = 'rgba(255, 204, 0, 0.5)';
+            ctx.fillRect(x, y, w, h);
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(x, y, w, h);
+
+            // 드래그 중 직교선 미리보기
+            const corners = [
+                { x: x, y: y },
+                { x: x + w, y: y },
+                { x: x + w, y: y + h },
+                { x: x, y: y + h }
+            ];
+            corners.forEach(p => {
+                drawLine(p.x, p.y, vp.x, vp.y, 'rgba(16, 185, 129, 0.5)', 1, true);
+            });
+        }
+        
+        // 되돌리기 버튼 상태 업데이트 (매 프레임 호출될 필요는 없지만, 안전하게)
+        undoButton.disabled = history.length <= 1;
+    }
+</script>
+
+</body>
+</html>
